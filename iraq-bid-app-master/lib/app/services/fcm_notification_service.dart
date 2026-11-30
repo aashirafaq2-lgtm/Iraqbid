@@ -4,13 +4,20 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import '../../firebase_options.dart';
 import 'api_service.dart';
 import '../router/app_router.dart';
 
 // Background message handler (Must be top-level)
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (_) {
+    await Firebase.initializeApp();
+  }
   if (kDebugMode) {
     print('🌙 [FCM Background Message]: ${message.messageId} | ${message.notification?.title}');
   }
@@ -67,7 +74,13 @@ class FcmNotificationService {
     if (_initialized) return;
     try {
       // 1. Initialize Firebase App
-      await Firebase.initializeApp();
+      try {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
+      } catch (_) {
+        await Firebase.initializeApp();
+      }
       if (kDebugMode) {
         print('🔥 Firebase Core successfully initialized');
       }
@@ -204,13 +217,19 @@ class FcmNotificationService {
       if (Platform.isIOS) {
         String? apnsToken = await _fcm.getAPNSToken();
         int retries = 0;
-        while (apnsToken == null && retries < 6) {
-          await Future.delayed(const Duration(milliseconds: 500));
+        // APNs token generation can take a few seconds on fresh installs
+        while (apnsToken == null && retries < 15) {
+          await Future.delayed(const Duration(milliseconds: 600));
           apnsToken = await _fcm.getAPNSToken();
           retries++;
         }
         if (apnsToken == null) {
           await apiService.logFcmClientEvent('apns_token_null');
+          if (kDebugMode) {
+            print('⚠️ [FCM iOS] APNs token still null after retries');
+          }
+        } else {
+          await apiService.logFcmClientEvent('apns_token_ok');
         }
       }
       final token = await _fcm.getToken();
