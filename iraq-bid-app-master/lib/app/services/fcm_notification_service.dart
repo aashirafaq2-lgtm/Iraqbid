@@ -201,6 +201,18 @@ class FcmNotificationService {
   Future<void> registerCurrentToken() async {
     try {
       await init();
+      if (Platform.isIOS) {
+        String? apnsToken = await _fcm.getAPNSToken();
+        int retries = 0;
+        while (apnsToken == null && retries < 6) {
+          await Future.delayed(const Duration(milliseconds: 500));
+          apnsToken = await _fcm.getAPNSToken();
+          retries++;
+        }
+        if (apnsToken == null) {
+          await apiService.logFcmClientEvent('apns_token_null');
+        }
+      }
       final token = await _fcm.getToken();
       if (token != null) {
         if (kDebugMode) {
