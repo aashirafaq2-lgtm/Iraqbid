@@ -1,6 +1,6 @@
 import pool from "../config/db.js";
 import { logActivity } from "../middleware/enterprisePermissions.js";
-import { notifyAllUsersNewProduct } from "../utils/notificationUtils.js";
+import { notifyAllUsersNewProduct, notifyUser } from "../utils/notificationUtils.js";
 
 // ==========================================
 // 3. AUCTION PUBLISHING & AUTO-BIDDER CONTROLLER
@@ -241,7 +241,7 @@ export const runAutoBidderCycle = async () => {
 
     // Find active auctions linked to warehouse inventory ending in <= 10 mins
     const query = `
-      SELECT p.id as product_id, p.current_bid, p.total_bids, p.auction_end_time,
+      SELECT p.id as product_id, p.title, p.highest_bidder_id, p.current_bid, p.total_bids, p.auction_end_time,
              i.id as inventory_id, i.min_acceptable_price, i.auto_bid_increment, i.buy_now_price
       FROM products p
       JOIN inventory_items i ON i.published_product_id = p.id
@@ -259,13 +259,14 @@ export const runAutoBidderCycle = async () => {
       const increment = parseFloat(item.auto_bid_increment) || 1.00;
       const nextBid = parseFloat(item.current_bid) + increment;
 
+      // System bot user (fallback to id 1 or admin)
+      const botUserId = 1;
+      if (Number(item.highest_bidder_id) === Number(botUserId)) continue;
+
       // Ensure bot bid doesn't overshoot buy now price
       if (nextBid <= parseFloat(item.min_acceptable_price)) {
         // Place system bid
         await pool.query('BEGIN');
-        
-        // System bot user (fallback to id 1 or admin)
-        const botUserId = 1;
 
         await pool.query(
           "INSERT INTO bids (product_id, user_id, amount, created_at) VALUES ($1, $2, $3, NOW())",
@@ -284,6 +285,16 @@ export const runAutoBidderCycle = async () => {
 
         await pool.query('COMMIT');
         console.log(`🤖 Auto-bidder placed bid of $${nextBid} on auction #${item.product_id}`);
+
+        if (item.highest_bidder_id && Number(item.highest_bidder_id) !== Number(botUserId)) {
+          notifyUser(
+            item.highest_bidder_id,
+            'You’ve Been Outbid!',
+            `Someone placed a higher bid of $${nextBid} on ${item.title}. Place a new bid now!`,
+            'outbid',
+            item.product_id
+          ).catch(err => console.warn('⚠️ [runAutoBidderCycle] Outbid notification error:', err.message));
+        }
       }
     }
   } catch (err) {

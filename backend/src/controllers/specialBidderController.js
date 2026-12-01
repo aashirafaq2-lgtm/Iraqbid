@@ -1,4 +1,5 @@
 import pool from "../config/db.js";
+import { notifyUser } from "../utils/notificationUtils.js";
 
 // Initialize tables for Special Bidders and Special Bids Audit Log
 export async function initSpecialBidderTables() {
@@ -343,6 +344,22 @@ export const placeSpecialBid = async (req, res) => {
     );
 
     await client.query('COMMIT');
+
+    // Send persistent in-app + FCM Push Notification to the previous highest bidder
+    try {
+      if (product.highest_bidder_id && Number(product.highest_bidder_id) !== Number(employeeId)) {
+        await notifyUser(
+          product.highest_bidder_id,
+          'You’ve Been Outbid!',
+          `Someone placed a higher bid of $${amountNum} on ${product.title}. Place a new bid now!`,
+          'outbid',
+          product.id
+        );
+        console.log(`✅ [SpecialBid] Outbid notification sent to previous highest bidder: ${product.highest_bidder_id}`);
+      }
+    } catch (notifErr) {
+      console.warn('⚠️ [SpecialBid] Failed to send outbid push notification:', notifErr.message);
+    }
 
     // Real-time broadcast via Socket.IO
     try {

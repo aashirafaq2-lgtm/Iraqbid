@@ -215,16 +215,18 @@ export const BidsController = {
         await pool.query('COMMIT');
         console.log('🧩 [BidPlace] ✅ Transaction committed successfully');
 
-        // Create notification for seller about new bid
+        // Create notification for seller about new bid (skip for company products with no seller_id)
         try {
-          await notifyUser(
-            product.seller_id,
-            'New Bid Placed',
-            `Someone placed a bid of $${bidAmount} on your product "${product.title}"`,
-            'bid',
-            productIdNum
-          );
-          console.log('✅ [BidPlace] Notification sent to seller');
+          if (product.seller_id && Number(product.seller_id) !== Number(buyerId)) {
+            await notifyUser(
+              product.seller_id,
+              'New Bid Placed',
+              `Someone placed a bid of $${bidAmount} on your product "${product.title}"`,
+              'bid',
+              productIdNum
+            );
+            console.log('✅ [BidPlace] Notification sent to seller');
+          }
         } catch (notifError) {
           console.log('⚠️ [BidPlace] Failed to notify seller:', notifError.message);
         }
@@ -233,7 +235,7 @@ export const BidsController = {
         try {
           if (
             previousHighestBidderId && 
-            previousHighestBidderId !== buyerId && 
+            Number(previousHighestBidderId) !== Number(buyerId) && 
             bidAmount > previousHighestBidAmount
           ) {
             await notifyUser(

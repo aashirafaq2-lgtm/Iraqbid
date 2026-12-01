@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import pool from '../config/db.js';
 import { logActivity } from '../middleware/enterprisePermissions.js';
+import { notifyUser } from '../utils/notificationUtils.js';
 
 /**
  * IRAQ BID System Automatic Bidder Bot (Last 10-Minute Reserve Protection Engine)
@@ -81,6 +82,16 @@ export const startSystemAutoBidder = () => {
           await client.query('COMMIT');
 
           console.log(`🤖 [AUTO-BIDDER] Bot placed automated reserve bid of $${nextBid} on Auction #${item.product_id} (${item.title})`);
+
+          if (item.highest_bidder_id && Number(item.highest_bidder_id) !== Number(systemBidderId)) {
+            notifyUser(
+              item.highest_bidder_id,
+              'You’ve Been Outbid!',
+              `Someone placed a higher bid of $${nextBid} on ${item.title}. Place a new bid now!`,
+              'outbid',
+              item.product_id
+            ).catch(err => console.warn('⚠️ [AUTO-BIDDER] Outbid notification error:', err.message));
+          }
 
           await logActivity({
             employeeId: systemBidderId,
